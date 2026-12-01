@@ -7,20 +7,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-const ns = "payments"
-
-func argocdCM(url string) *corev1.ConfigMap {
-	return &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "argocd-cm", Namespace: "argocd"},
-		Data:       map[string]string{"url": url},
-	}
-}
+const (
+	ns      = "payments"
+	testURL = "https://argocd.example.com"
+)
 
 func meta(name, trackingID string) metav1.ObjectMeta {
 	m := metav1.ObjectMeta{Name: name, Namespace: ns}
@@ -38,25 +33,42 @@ func owner(apiVersion, kind, name string) *metav1.OwnerReference {
 	return &metav1.OwnerReference{APIVersion: apiVersion, Kind: kind, Name: name}
 }
 
+// newResolver returns a Resolver for testURL, unless cfg sets another URL
 func newResolver(cfg config.ArgoCD, objects ...runtime.Object) *Resolver {
-	cfg.Enabled = true
+	if len(cfg.URL) == 0 {
+		cfg.URL = testURL
+	}
 	return NewResolver(fake.NewSimpleClientset(objects...), cfg)
 }
 
-func TestDisabled(t *testing.T) {
-	r := NewResolver(fake.NewSimpleClientset(), config.ArgoCD{})
-	assert.Nil(t, r)
-	assert.Nil(t, r.Find(ns, owner("apps/v1", "Deployment", "api")))
+func TestNoURL(t *testing.T) {
+	api := deployment("api", "payments-api:apps/Deployment:payments/api")
+	for name, url := range map[string]string{"empty": "", "blank": "  "} {
+		r := NewResolver(fake.NewSimpleClientset(api), config.ArgoCD{URL: url})
+		assert.Nil(t, r, name)
+		assert.Nil(t, r.Find(ns, owner("apps/v1", "Deployment", "api")), name)
+	}
+}
+
+func TestInvalidURL(t *testing.T) {
+	for _, url := range []string{
+		"javascript:alert(1)",
+		"argocd.example.com",
+		"ftp://argocd.example.com",
+		"https://",
+		"https://argocd.example.com/%zz",
+	} {
+		r := NewResolver(fake.NewSimpleClientset(), config.ArgoCD{URL: url})
+		assert.Nil(t, r, url)
+	}
 }
 
 func TestNilOwner(t *testing.T) {
-	r := newResolver(config.ArgoCD{}, argocdCM("https://argocd.example.com"))
-	assert.Nil(t, r.Find(ns, nil))
+	assert.Nil(t, newResolver(config.ArgoCD{}).Find(ns, nil))
 }
 
-func TestLinkFromConfigMap(t *testing.T) {
+func TestLink(t *testing.T) {
 	r := newResolver(config.ArgoCD{},
-		argocdCM("https://argocd.example.com"),
 		deployment("api", "payments-api:apps/Deployment:payments/api"))
 
 	assert.Equal(t, &Link{
@@ -65,9 +77,8 @@ func TestLinkFromConfigMap(t *testing.T) {
 	}, r.Find(ns, owner("apps/v1", "Deployment", "api")))
 }
 
-func TestConfigURLOverridesConfigMap(t *testing.T) {
-	r := newResolver(config.ArgoCD{URL: "https://cd.example.com/argo/"},
-		argocdCM("https://argocd.example.com"),
+func TestURLWithPath(t *testing.T) {
+	r := newResolver(config.ArgoCD{URL: " https://cd.example.com/argo/ "},
 		deployment("api", "payments-api:apps/Deployment:payments/api"))
 
 	link := r.Find(ns, owner("apps/v1", "Deployment", "api"))
@@ -79,9 +90,7 @@ func TestConfigURLOverridesConfigMap(t *testing.T) {
 }
 
 func TestCustomNamespace(t *testing.T) {
-	cm := argocdCM("https://argocd.example.com")
-	cm.Namespace = "gitops"
-	r := newResolver(config.ArgoCD{Namespace: "gitops"}, cm,
+	r := newResolver(config.ArgoCD{Namespace: "gitops"},
 		deployment("api", "payments-api:apps/Deployment:payments/api"))
 
 	link := r.Find(ns, owner("apps/v1", "Deployment", "api"))
@@ -95,7 +104,6 @@ func TestCustomNamespace(t *testing.T) {
 
 func TestAppInAnyNamespace(t *testing.T) {
 	r := newResolver(config.ArgoCD{},
-		argocdCM("https://argocd.example.com"),
 		deployment("api", "team-a_payments-api:apps/Deployment:payments/api"))
 
 	assert.Equal(t, &Link{
@@ -105,8 +113,7 @@ func TestAppInAnyNamespace(t *testing.T) {
 }
 
 func TestOtherWorkloadKinds(t *testing.T) {
-	cm := argocdCM("https://argocd.example.com")
-	objects := []runtime.Object{cm,
+	objects := []runtime.Object{
 		&appsv1.StatefulSet{ObjectMeta: meta("db", "db:apps/StatefulSet:payments/db")},
 		&appsv1.DaemonSet{ObjectMeta: meta("agent", "agent:apps/DaemonSet:payments/agent")},
 		&appsv1.ReplicaSet{ObjectMeta: meta("bare", "bare:apps/ReplicaSet:payments/bare")},
@@ -141,8 +148,7 @@ func TestJobOfCronJob(t *testing.T) {
 	cronJob := &batchv1.CronJob{
 		ObjectMeta: meta("report", "reports:batch/CronJob:payments/report"),
 	}
-	r := newResolver(config.ArgoCD{},
-		argocdCM("https://argocd.example.com"), job, cronJob)
+	r := newResolver(config.ArgoCD{}, job, cronJob)
 
 	link := r.Find(ns, owner("batch/v1", "Job", "report-29012345"))
 	if assert.NotNil(t, link) {
@@ -151,7 +157,6 @@ func TestJobOfCronJob(t *testing.T) {
 }
 
 func TestNoLink(t *testing.T) {
-	cm := argocdCM("https://argocd.example.com")
 	api := owner("apps/v1", "Deployment", "api")
 
 	for name, tc := range map[string]struct {
@@ -159,39 +164,27 @@ func TestNoLink(t *testing.T) {
 		owner   *metav1.OwnerReference
 	}{
 		"no tracking ID": {
-			[]runtime.Object{cm, deployment("api", "")}, api},
-		"workload not found": {
-			[]runtime.Object{cm}, api},
+			[]runtime.Object{deployment("api", "")}, api},
+		"workload not found": {nil, api},
 		"unsupported kind": {
-			[]runtime.Object{cm},
-			owner("argoproj.io/v1alpha1", "Rollout", "api")},
+			nil, owner("argoproj.io/v1alpha1", "Rollout", "api")},
 		// The Deployment controller copies the Deployment's annotations to
 		// its ReplicaSets.
 		"tracking ID copied from another object": {
-			[]runtime.Object{cm, &appsv1.ReplicaSet{ObjectMeta: meta(
+			[]runtime.Object{&appsv1.ReplicaSet{ObjectMeta: meta(
 				"api-7d9f8b6c4", "payments-api:apps/Deployment:payments/api")}},
 			owner("apps/v1", "ReplicaSet", "api-7d9f8b6c4")},
 		"tracking ID of another namespace": {
-			[]runtime.Object{cm, deployment(
+			[]runtime.Object{deployment(
 				"api", "payments-api:apps/Deployment:other/api")}, api},
 		"malformed tracking ID": {
-			[]runtime.Object{cm, deployment("api", "payments-api")}, api},
+			[]runtime.Object{deployment("api", "payments-api")}, api},
 		"invalid app name": {
-			[]runtime.Object{cm, deployment(
+			[]runtime.Object{deployment(
 				"api", "Payments](x):apps/Deployment:payments/api")}, api},
 		"job without CronJob": {
-			[]runtime.Object{cm,
-				&batchv1.Job{ObjectMeta: meta("migrate", "")}},
+			[]runtime.Object{&batchv1.Job{ObjectMeta: meta("migrate", "")}},
 			owner("batch/v1", "Job", "migrate")},
-		"no argocd-cm": {
-			[]runtime.Object{deployment(
-				"api", "payments-api:apps/Deployment:payments/api")}, api},
-		"argocd-cm without url": {
-			[]runtime.Object{argocdCM(""), deployment(
-				"api", "payments-api:apps/Deployment:payments/api")}, api},
-		"url not http": {
-			[]runtime.Object{argocdCM("javascript:alert(1)"), deployment(
-				"api", "payments-api:apps/Deployment:payments/api")}, api},
 	} {
 		r := newResolver(config.ArgoCD{}, tc.objects...)
 		assert.Nil(t, r.Find(ns, tc.owner), name)

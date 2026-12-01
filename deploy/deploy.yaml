@@ -17,10 +17,6 @@ rules:
 - apiGroups: ["batch"]
   resources: ["jobs", "cronjobs"]
   verbs: ["get"]
-- apiGroups: [""]
-  resources: ["configmaps"]
-  resourceNames: ["argocd-cm"]
-  verbs: ["get"]
 ---
 apiVersion: v1
 kind: ServiceAccount
