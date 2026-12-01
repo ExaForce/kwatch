@@ -202,6 +202,31 @@ func TestPodEventWithoutContainer(t *testing.T) {
 	assert.NotContains(t, string(payload), `"Container"`)
 }
 
+func TestArgoCDLink(t *testing.T) {
+	e := testEvent()
+	e.ArgoCDApp = "payments_api"
+	e.ArgoCDURL = "https://argocd.example.com/applications/argocd/payments-api"
+	payload, err := newCardTeams(t, nil).eventPayload(e, "")
+	require.NoError(t, err)
+	checkGolden(t, "event_argocd.json", payload)
+
+	content := cardOf(t, payload)
+	facts := content["body"].([]interface{})[1].(map[string]interface{})
+	all := facts["facts"].([]interface{})
+	last := all[len(all)-1].(map[string]interface{})
+	assert.Equal(t, "Argo CD", last["title"])
+	// The link text is escaped; the link itself is kept.
+	assert.Equal(t, `[payments\_api]`+
+		`(https://argocd.example.com/applications/argocd/payments-api)`,
+		last["value"])
+}
+
+func TestNoArgoCDLink(t *testing.T) {
+	payload, err := newCardTeams(t, nil).eventPayload(testEvent(), "")
+	require.NoError(t, err)
+	assert.NotContains(t, string(payload), "Argo CD")
+}
+
 func TestOversizedLogsKeepNewestLines(t *testing.T) {
 	var logs strings.Builder
 	for i := 0; i < 5000; i++ {

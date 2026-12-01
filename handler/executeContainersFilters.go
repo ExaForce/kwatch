@@ -63,7 +63,7 @@ func (h *handler) executeContainersFilters(ctx *filter.Context) {
 				ctx.Container.Msg,
 				ctx.Container.ExitCode)
 
-			h.alertManager.NotifyEvent(event.Event{
+			h.notify(ctx, event.Event{
 				PodName:       ctx.Pod.Name,
 				ContainerName: ctx.Container.Container.Name,
 				Namespace:     ctx.Pod.Namespace,

@@ -17,6 +17,9 @@ type Config struct {
 	// NodeMonitor configuration
 	NodeMonitor NodeMonitor `yaml:"nodeMonitor"`
 
+	// ArgoCD configuration
+	ArgoCD ArgoCD `yaml:"argocd"`
+
 	// MaxRecentLogLines optional max tail log lines in messages,
 	// if it's not provided it will get all log lines
 	MaxRecentLogLines int64 `yaml:"maxRecentLogLines"`
@@ -116,4 +119,22 @@ type NodeMonitor struct {
 	// Enabled if set to true, it will enable node watcher
 	// By default, this value is true
 	Enabled bool `yaml:"enabled"`
+}
+
+// ArgoCD config struct
+type ArgoCD struct {
+	// Enabled if set to true, alerts link to the Argo CD application that
+	// manages the crashed workload, when there is one.
+	// By default, this value is false
+	Enabled bool `yaml:"enabled"`
+
+	// URL is the address of the Argo CD UI, e.g. https://argocd.example.com.
+	// If it's not provided, kwatch reads the url key of the argocd-cm
+	// ConfigMap in Namespace.
+	URL string `yaml:"url"`
+
+	// Namespace is where Argo CD runs: it holds argocd-cm and the
+	// Applications.
+	// By default, this value is argocd
+	Namespace string `yaml:"namespace"`
 }

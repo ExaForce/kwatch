@@ -2,7 +2,9 @@ package handler
 
 import (
 	"github.com/abahmed/kwatch/alertmanager"
+	"github.com/abahmed/kwatch/argocd"
 	"github.com/abahmed/kwatch/config"
+	"github.com/abahmed/kwatch/event"
 	"github.com/abahmed/kwatch/filter"
 	"github.com/abahmed/kwatch/storage"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -21,6 +23,7 @@ type handler struct {
 	podFilters       []filter.Filter
 	containerFilters []filter.Filter
 	alertManager     *alertmanager.AlertManager
+	argocd           *argocd.Resolver
 }
 
 func NewHandler(
@@ -56,5 +59,16 @@ func NewHandler(
 		containerFilters: containersFilters,
 		memory:           mem,
 		alertManager:     alertManager,
+		argocd:           argocd.NewResolver(cli, cfg.ArgoCD),
 	}
+}
+
+// notify sends ev, with a link to the Argo CD application that manages the
+// pod's workload when there is one
+func (h *handler) notify(ctx *filter.Context, ev event.Event) {
+	if link := h.argocd.Find(ctx.Pod.Namespace, ctx.Owner); link != nil {
+		ev.ArgoCDApp = link.App
+		ev.ArgoCDURL = link.URL
+	}
+	h.alertManager.NotifyEvent(ev)
 }

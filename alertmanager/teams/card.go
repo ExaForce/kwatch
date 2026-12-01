@@ -179,6 +179,15 @@ func (t *Teams) eventCard(
 				fact{Title: f.Title, Value: escapeMarkdown(f.Value)})
 		}
 	}
+	// Teams reads Markdown in fact values. kwatch builds the URL from
+	// validated names, so it has no characters that end the link early.
+	if len(e.ArgoCDURL) > 0 {
+		facts = append(facts, fact{
+			Title: "Argo CD",
+			Value: fmt.Sprintf("[%s](%s)",
+				escapeMarkdown(e.ArgoCDApp), e.ArgoCDURL),
+		})
+	}
 	if len(facts) > 0 {
 		body = append(body, factSet{Type: "FactSet", Facts: facts})
 	}
