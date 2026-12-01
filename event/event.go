@@ -9,4 +9,9 @@ type Event struct {
 	Events        string
 	Logs          string
 	Labels        map[string]string
+
+	// ArgoCDApp and ArgoCDURL name and link to the Argo CD application
+	// that manages the crashed workload. Both are empty when there is none.
+	ArgoCDApp string
+	ArgoCDURL string
 }

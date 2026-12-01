@@ -14,5 +14,8 @@ func DefaultConfig() *Config {
 		NodeMonitor: NodeMonitor{
 			Enabled: true,
 		},
+		ArgoCD: ArgoCD{
+			Namespace: "argocd",
+		},
 	}
 }

@@ -129,6 +129,25 @@ kubectl apply -f https://raw.githubusercontent.com/abahmed/kwatch/v0.10.3/deploy
 | `nodeMonitor.enabled`        | to enable or disable node monitoring (default: true) |
 
 
+### Argo CD
+
+When enabled, Slack and Microsoft Teams alerts link to the Argo CD application
+that manages the crashed workload. kwatch reads the
+`argocd.argoproj.io/tracking-id` annotation of the pod's Deployment,
+StatefulSet, DaemonSet, ReplicaSet, Job or CronJob. This annotation is there
+when Argo CD uses annotation tracking, which is the default since Argo CD 3.0.
+Alerts for other workloads are not changed.
+
+| Parameter          | Description                                 |
+|:-------------------|:------------------------------------------- |
+| `argocd.enabled`   | to enable or disable Argo CD links (default: false) |
+| `argocd.url`       | address of the Argo CD UI, e.g. `https://argocd.example.com`. If it's not set, kwatch reads the `url` key of the `argocd-cm` ConfigMap |
+| `argocd.namespace` | namespace of Argo CD, which holds `argocd-cm` and the Applications (default: argocd) |
+
+kwatch needs `get` on `jobs` and `cronjobs`, and on the `argocd-cm` ConfigMap
+when `argocd.url` is not set. The manifests in `deploy/` include these rules.
+
+
 
 ### Alerts
 

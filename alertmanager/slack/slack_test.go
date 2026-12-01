@@ -540,3 +540,54 @@ func TestSlackEnvVarTokenWithoutChannel(t *testing.T) {
 	s := NewSlack(map[string]interface{}{}, &config.App{ClusterName: "dev"})
 	assert.Nil(s)
 }
+
+// sentFields sends ev in webhook mode and returns the texts of the fields
+// section
+func sentFields(t *testing.T, ev *event.Event) []string {
+	s := NewSlack(map[string]interface{}{
+		"webhook": "testtest",
+	}, &config.App{ClusterName: "dev"})
+	assert.NotNil(t, s)
+
+	var sent *slackClient.WebhookMessage
+	s.send = func(url string, msg *slackClient.WebhookMessage) error {
+		sent = msg
+		return nil
+	}
+	assert.Nil(t, s.SendEvent(ev))
+
+	section := sent.Blocks.BlockSet[2].(slackClient.SectionBlock)
+	texts := make([]string, 0, len(section.Fields))
+	for _, f := range section.Fields {
+		texts = append(texts, f.Text)
+	}
+	return texts
+}
+
+func TestSendEventArgoCDLink(t *testing.T) {
+	fields := sentFields(t, &event.Event{
+		PodName:   "api-7d9f8b6c4-x2x9q",
+		ArgoCDApp: "payments-api",
+		ArgoCDURL: "https://argocd.example.com/applications/argocd/payments-api",
+	})
+	assert.Len(t, fields, 6)
+	assert.Equal(t, "*Argo CD*\n<https://argocd.example.com/applications/"+
+		"argocd/payments-api|payments-api>", fields[5])
+}
+
+func TestSendEventArgoCDLinkEscaped(t *testing.T) {
+	fields := sentFields(t, &event.Event{
+		ArgoCDApp: "a>b",
+		ArgoCDURL: "https://argocd.example.com/x?a=1&b=<2>",
+	})
+	assert.Equal(t, "*Argo CD*\n<https://argocd.example.com/x?a=1&amp;b="+
+		"&lt;2&gt;|a&gt;b>", fields[5])
+}
+
+func TestSendEventWithoutArgoCDLink(t *testing.T) {
+	fields := sentFields(t, &event.Event{PodName: "api-7d9f8b6c4-x2x9q"})
+	assert.Len(t, fields, 5)
+	for _, f := range fields {
+		assert.NotContains(t, f, "Argo CD")
+	}
+}

@@ -41,7 +41,7 @@ func (h *handler) executePodFilters(ctx *filter.Context) {
 
 	logrus.Printf("pod only issue %s %s %s %s", ctx.Pod.Name, ownerName, ctx.PodReason, ctx.PodMsg)
 
-	h.alertManager.NotifyEvent(event.Event{
+	h.notify(ctx, event.Event{
 		PodName:       ctx.Pod.Name,
 		ContainerName: "",
 		Namespace:     ctx.Pod.Namespace,

@@ -136,18 +136,27 @@ func (s *Slack) SendEvent(ev *event.Event) error {
 		text = constant.DefaultText
 	}
 
+	fields := []*slackClient.TextBlockObject{
+		markdownF("*Cluster*\n%s", s.appCfg.ClusterName),
+		markdownF("*Name*\n%s", ev.PodName),
+		markdownF("*Container*\n%s", ev.ContainerName),
+		markdownF("*Namespace*\n%s", ev.Namespace),
+		markdownF("*Reason*\n%s", ev.Reason),
+	}
+
+	// link to the Argo CD application if one manages the workload
+	if len(ev.ArgoCDURL) > 0 {
+		fields = append(fields, markdownF("*Argo CD*\n<%s|%s>",
+			linkEscaper.Replace(ev.ArgoCDURL),
+			linkEscaper.Replace(ev.ArgoCDApp)))
+	}
+
 	blocks := []slackClient.Block{
 		markdownSection(title),
 		plainSection(text),
 		slackClient.SectionBlock{
-			Type: "section",
-			Fields: []*slackClient.TextBlockObject{
-				markdownF("*Cluster*\n%s", s.appCfg.ClusterName),
-				markdownF("*Name*\n%s", ev.PodName),
-				markdownF("*Container*\n%s", ev.ContainerName),
-				markdownF("*Namespace*\n%s", ev.Namespace),
-				markdownF("*Reason*\n%s", ev.Reason),
-			},
+			Type:   "section",
+			Fields: fields,
 		},
 	}
 
@@ -248,6 +257,10 @@ func (s *Slack) sendAPI(
 	}
 	return s.send(s.webhook, msg)
 }
+
+// linkEscaper escapes the characters Slack reads as control characters in
+// mrkdwn text, so they cannot end a <url|text> link early
+var linkEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 func chunks(s string, chunkSize int) []string {
 	if chunkSize >= len(s) {
