@@ -123,18 +123,14 @@ type NodeMonitor struct {
 
 // ArgoCD config struct
 type ArgoCD struct {
-	// Enabled if set to true, alerts link to the Argo CD application that
-	// manages the crashed workload, when there is one.
-	// By default, this value is false
-	Enabled bool `yaml:"enabled"`
-
 	// URL is the address of the Argo CD UI, e.g. https://argocd.example.com.
-	// If it's not provided, kwatch reads the url key of the argocd-cm
-	// ConfigMap in Namespace.
+	// If it's set, alerts link to the Argo CD application that manages the
+	// crashed workload, when there is one. If it's not set, alerts have no
+	// link.
 	URL string `yaml:"url"`
 
-	// Namespace is where Argo CD runs: it holds argocd-cm and the
-	// Applications.
+	// Namespace is the namespace of the Argo CD Applications, which is
+	// part of the link.
 	// By default, this value is argocd
 	Namespace string `yaml:"namespace"`
 }

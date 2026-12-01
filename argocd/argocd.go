@@ -4,7 +4,6 @@ package argocd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -25,10 +24,6 @@ const (
 	// 3.0. Its value is "<app>:<group>/<kind>:<namespace>/<name>".
 	TrackingIDAnnotation = "argocd.argoproj.io/tracking-id"
 
-	// configMapName is the Argo CD ConfigMap whose url key holds the
-	// address of the Argo CD UI.
-	configMapName = "argocd-cm"
-
 	defaultNamespace = "argocd"
 
 	// timeout bounds the API calls for one alert.
@@ -46,14 +41,21 @@ type Link struct {
 // Resolver finds the Argo CD application of a workload.
 type Resolver struct {
 	client    kubernetes.Interface
-	url       string
+	baseURL   *url.URL
 	namespace string
 }
 
-// NewResolver returns a Resolver, or nil when the feature is off. The
-// methods of a nil Resolver find nothing.
+// NewResolver returns a Resolver, or nil when no Argo CD URL is set or the
+// URL is invalid. The methods of a nil Resolver find nothing, so alerts
+// have no link.
 func NewResolver(client kubernetes.Interface, cfg config.ArgoCD) *Resolver {
-	if !cfg.Enabled {
+	if len(strings.TrimSpace(cfg.URL)) == 0 {
+		return nil
+	}
+
+	baseURL, err := parseURL(cfg.URL)
+	if err != nil {
+		logrus.Warnf("alerts will not link to Argo CD: %s", err)
 		return nil
 	}
 
@@ -62,10 +64,10 @@ func NewResolver(client kubernetes.Interface, cfg config.ArgoCD) *Resolver {
 		namespace = defaultNamespace
 	}
 
-	logrus.Infof("linking alerts to Argo CD applications")
+	logrus.Infof("linking alerts to Argo CD applications at %s", baseURL)
 	return &Resolver{
 		client:    client,
-		url:       cfg.URL,
+		baseURL:   baseURL,
 		namespace: namespace,
 	}
 }
@@ -129,12 +131,7 @@ func (r *Resolver) find(
 		return nil, nil
 	}
 
-	base, err := r.baseURL(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	link := &Link{App: app, URL: appURL(base, appNamespace, app)}
+	link := &Link{App: app, URL: appURL(r.baseURL, appNamespace, app)}
 	if appNamespace != r.namespace {
 		link.App = appNamespace + "/" + app
 	}
@@ -202,28 +199,15 @@ func (r *Resolver) parseTrackingID(
 	return appNamespace, app, true
 }
 
-// baseURL returns the address of the Argo CD UI, from the config or from
-// argocd-cm.
-func (r *Resolver) baseURL(ctx context.Context) (*url.URL, error) {
-	raw := r.url
-	if len(raw) == 0 {
-		cm, err := r.client.CoreV1().ConfigMaps(r.namespace).Get(
-			ctx, configMapName, metav1.GetOptions{})
-		if err != nil {
-			return nil, err
-		}
-		raw = cm.Data["url"]
-		if len(raw) == 0 {
-			return nil, fmt.Errorf("%s/%s has no url", r.namespace, configMapName)
-		}
-	}
-
+// parseURL checks that raw is an http(s) address.
+func parseURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return nil, fmt.Errorf("invalid Argo CD url: %w", err)
 	}
 	if (u.Scheme != "https" && u.Scheme != "http") || len(u.Host) == 0 {
-		return nil, errors.New("invalid Argo CD url: not an http(s) address")
+		return nil, fmt.Errorf(
+			"invalid Argo CD url %q: not an http(s) address", raw)
 	}
 	return u, nil
 }
@@ -248,8 +232,8 @@ func groupOf(apiVersion string) string {
 	return gv.Group
 }
 
-// logf logs expected errors, such as a deleted workload or a cluster
-// without Argo CD, at debug level, and other errors as warnings.
+// logf logs expected errors, such as a deleted workload, at debug level,
+// and other errors as warnings.
 func logf(err error) func(string, ...interface{}) {
 	if apierrors.IsNotFound(err) {
 		return logrus.Debugf
